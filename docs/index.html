@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EntityFrameworkCore.Parallel – parallel queries on separate DbContexts for EF Core</title>
+  <meta name="description" content="EntityFrameworkCore.Parallel adds Parallel() and Set&lt;TEntity&gt;() to IDbContextFactory&lt;TContext&gt;. Each query runs on its own DbContext, which is created from the factory and disposed after the query.">
+  <meta name="theme-color" content="#0a0b10">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:title" content="EntityFrameworkCore.Parallel – parallel queries on separate DbContexts for EF Core">
+  <meta property="og:description" content="Extension methods for IDbContextFactory&lt;TContext&gt;: one DbContext per query, created from the factory and disposed after use.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://wertzui.github.io/EntityFrameworkCore.Parallel/">
+  <meta property="og:image" content="https://wertzui.github.io/EntityFrameworkCore.Parallel/assets/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<nav class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="efp-logo" data-efp="once"><img src="assets/logo.svg" alt="EntityFrameworkCore.Parallel logo"></span><span class="nm"><b data-letter="E">E</b><b data-letter="F">F</b><b data-letter="C">C</b>ore.<b data-letter="P">P</b>arallel</span></a>
+    <div class="nav-links">
+      <a href="#overview">Overview</a>
+      <a href="#examples">Examples</a>
+      <a href="#timing">Timing</a>
+      <a href="#api">API</a>
+      <a href="#requirements">Requirements</a>
+      <a href="#start">Quick start</a>
+      <a class="btn small" href="https://github.com/wertzui/EntityFrameworkCore.Parallel">Source</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap hero-grid">
+    <div>
+      <div class="eyebrow"><i></i> <span>EF Core extension · IDbContextFactory&lt;T&gt;</span></div>
+      <h1><span class="in">Parallel queries for EF Core</span><span class="out grad-text">One DbContext per query, created from your factory</span></h1>
+      <p class="lead">
+        EntityFrameworkCore.Parallel adds <code>Parallel()</code> and <code>Set&lt;TEntity&gt;()</code> to <code>IDbContextFactory&lt;TContext&gt;</code>.
+        A query started from them runs on its own <code>DbContext</code>, which is created from the factory and disposed after the query.
+        The result is a regular <code>IQueryable&lt;T&gt;</code>; independent queries are combined with <code>Task.WhenAll</code>.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="#start">Quick start</a>
+        <a class="btn" href="#examples">Examples</a>
+        <a class="btn" href="https://github.com/wertzui/EntityFrameworkCore.Parallel">Source</a>
+      </div>
+      <div class="install">
+        <span class="prompt">$</span>
+        <code id="install-cmd">dotnet add package EntityFrameworkCore.Parallel</code>
+        <button class="copy" data-copy="#install-cmd">COPY</button>
+      </div>
+      <div class="badges">
+        <a href="https://www.nuget.org/packages/EntityFrameworkCore.Parallel/"><img alt="NuGet version" src="https://img.shields.io/nuget/v/EntityFrameworkCore.Parallel?logo=nuget&amp;label=NuGet&amp;color=ff8a3b"></a>
+        <a href="https://www.nuget.org/packages/EntityFrameworkCore.Parallel/"><img alt="NuGet downloads" src="https://img.shields.io/nuget/dt/EntityFrameworkCore.Parallel?label=downloads&amp;color=ffb43b"></a>
+        <a href="https://github.com/wertzui/EntityFrameworkCore.Parallel/actions/workflows/build-test-pack-publish.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/wertzui/EntityFrameworkCore.Parallel/build-test-pack-publish.yml?branch=main&amp;label=build"></a>
+        <a href="https://github.com/wertzui/EntityFrameworkCore.Parallel/blob/main/LICENSE"><img alt="License: Unlicense" src="https://img.shields.io/badge/license-Unlicense-ff4fa3"></a>
+      </div>
+    </div>
+
+    <div class="hero-visual">
+      <div class="logo-stage">
+        <span class="efp-logo" data-efp="loop"><img src="assets/logo.svg" alt="EntityFrameworkCore.Parallel logo"></span>
+        <div class="logo-name" aria-hidden="true"><b data-letter="E">E</b>ntity<b data-letter="F">F</b>ramework<b data-letter="C">C</b>ore.<b data-letter="P">P</b>arallel</div>
+      </div>
+      <div class="lanes-card" id="hero-lanes" aria-label="Animated timeline: four queries awaited one after another and started together">
+      <div class="lanes-head"><span class="ttl"><b>four queries, sequential and concurrent</b></span><span>simulated latencies</span></div>
+      <div data-lanes-host></div>
+      <div class="lanes-foot">With Task.WhenAll the total time equals the slowest query.</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ======================= OVERVIEW ======================= -->
+<section id="overview">
+  <div class="wrap">
+    <div class="kicker reveal">Overview</div>
+    <h2 class="reveal">A DbContext instance supports one operation at a time</h2>
+    <p class="section-lead reveal">
+      Starting a second query on a <code>DbContext</code> before the first has completed raises an <code>InvalidOperationException</code>.
+      Concurrent queries therefore each need their own instance, usually created from an <code>IDbContextFactory&lt;TContext&gt;</code>
+      and disposed afterwards
+      (<a href="https://learn.microsoft.com/en-us/ef/core/dbcontext-configuration/#avoiding-dbcontext-threading-issues">EF Core documentation</a>).
+      The library performs that creation and disposal for every query.
+    </p>
+
+    <div class="split reveal">
+      <div>
+        <div class="stack-label">// two queries on one context</div>
+        <div class="window bad">
+          <div class="window-bar"><i></i><i></i><i></i><span>shared context</span></div>
+          <div class="code" data-lang="cs"><script type="text/plain">public async Task<Dashboard> LoadAsync()
+{
+    // _context is the scoped DbContext of this service
+    var orders = _context.Orders.Where(o => o.Id > 3).ToListAsync();
+    var count = _context.Details.CountAsync();
+
+    // both queries are now in flight on the same context
+    await Task.WhenAll(orders, count);
+    return new Dashboard(await orders, await count);
+}</script></div>
+        </div>
+      </div>
+      <div>
+        <div class="stack-label">// exception raised by EF Core (reproduced with 8 threads sharing one context)</div>
+        <div class="window bad">
+          <div class="window-bar"><i></i><i></i><i></i><span>System.InvalidOperationException</span></div>
+          <div class="code" data-lang="err"><script type="text/plain">System.InvalidOperationException: A second operation was started
+on this context instance before a previous operation completed.
+This is usually caused by different threads concurrently using
+the same instance of DbContext. For more information on how to
+avoid threading issues with DbContext, see
+https://go.microsoft.com/fwlink/?linkid=2097913.</script></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="three" style="margin-top:28px">
+      <div class="card reveal">
+        <div class="step">1 · CREATE</div>
+        <h3>Context from the factory</h3>
+        <p>Each executed query calls <code>CreateDbContext()</code> on the registered factory, pooled or not, and sets <code>QueryTrackingBehavior.NoTracking</code>.</p>
+      </div>
+      <div class="card reveal">
+        <div class="step c2">2 · EXECUTE</div>
+        <h3>Query on that context</h3>
+        <p>The root of the query expression is replaced by the <code>DbSet&lt;TEntity&gt;</code> of the new context, then EF Core's own provider runs it.</p>
+      </div>
+      <div class="card reveal">
+        <div class="step c3">3 · DISPOSE</div>
+        <h3>Context released with the result</h3>
+        <p>Task results: after the task completes. Sequence results: when enumeration ends or the enumerator is disposed.</p>
+      </div>
+    </div>
+
+    <div class="callout reveal">
+      <div><strong class="grad-text">1 : 1</strong><span>DbContext instances per executed query</span></div>
+      <div><strong class="grad-text">NoTracking</strong><span>tracking behaviour of the created context</span></div>
+      <div><strong class="grad-text">27</strong><span>tests in the repository (24 functional, 3 benchmark)</span></div>
+      <div><strong class="grad-text">1</strong><span>package dependency: Microsoft.EntityFrameworkCore</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= EXAMPLES ======================= -->
+<section id="examples">
+  <div class="wrap">
+    <div class="kicker c2 reveal">Examples</div>
+    <h2 class="reveal">Equivalent code with and without <code>.Parallel()</code></h2>
+    <p class="section-lead reveal">
+      Each pair returns the same result on the demo model of the repository's tests (<code>Order</code> and <code>Detail</code>).
+      Line counts are the non-empty lines of the code shown, signature and braces included.
+      <code>Task.WhenAll</code> remains in the calling code in all variants.
+    </p>
+
+    <div class="reveal breakout" data-tabs>
+      <div class="tabs">
+        <button class="tab active" data-tab="c-three">Three queries</button>
+        <button class="tab" data-tab="c-children">Parent + children</button>
+        <button class="tab" data-tab="c-fan">Fan-out over ids</button>
+        <button class="tab" data-tab="c-stream">Async stream</button>
+        <button class="tab" data-tab="c-scope">DI scopes</button>
+        <button class="tab" data-tab="c-helper">Own helper</button>
+      </div>
+
+      <div class="stack-panels">
+        <!-- 1 -->
+        <div class="panel active" id="c-three">
+          <p class="cmp-note"><b>Three independent queries</b> (list, count, sum), each on its own context and started together.</p>
+          <div class="cmp">
+            <div class="window bad">
+              <div class="window-bar"><i></i><i></i><i></i><span>plain EF Core</span><em class="count" data-count="three-normal"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="three-normal">public async Task<Dashboard> LoadAsync()
+{
+    await using var ordersContext = await _factory.CreateDbContextAsync();
+    await using var countContext = await _factory.CreateDbContextAsync();
+    await using var quantityContext = await _factory.CreateDbContextAsync();
+
+    var orders = ordersContext.Orders.AsNoTracking().Where(o => o.Id > 3).ToListAsync();
+    var count = countContext.Details.CountAsync();
+    var quantity = quantityContext.Details.SumAsync(d => d.Quantity);
+
+    await Task.WhenAll(orders, count, quantity);
+    return new Dashboard(await orders, await count, await quantity);
+}</script></div>
+            </div>
+            <div class="window good">
+              <div class="window-bar"><i></i><i></i><i></i><span>with .Parallel()</span><em class="count" data-count="three-lib"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="three-lib">public async Task<Dashboard> LoadAsync()
+{
+    var db = _factory.Parallel();
+
+    var orders = db.Set<Order>().Where(o => o.Id > 3).ToListAsync();
+    var count = db.Set<Detail>().CountAsync();
+    var quantity = db.Set<Detail>().SumAsync(d => d.Quantity);
+
+    await Task.WhenAll(orders, count, quantity);
+    return new Dashboard(await orders, await count, await quantity);
+}</script></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2 -->
+        <div class="panel" id="c-children">
+          <p class="cmp-note"><b>Parents and children</b> loaded by two parallel queries and joined in memory.</p>
+          <div class="cmp">
+            <div class="window bad">
+              <div class="window-bar"><i></i><i></i><i></i><span>plain EF Core</span><em class="count" data-count="children-normal"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="children-normal">public async Task<List<Order>> LoadOrdersWithDetailsAsync()
+{
+    await using var ordersContext = await _factory.CreateDbContextAsync();
+    await using var detailsContext = await _factory.CreateDbContextAsync();
+
+    var ordersTask = ordersContext.Orders.AsNoTracking().ToListAsync();
+    var detailsTask = detailsContext.Details.AsNoTracking().ToListAsync();
+    await Task.WhenAll(ordersTask, detailsTask);
+
+    var orders = await ordersTask;
+    var details = (await detailsTask).ToLookup(d => d.OrderId);
+    foreach (var order in orders)
+        order.Details = details[order.Id].ToList();
+
+    return orders;
+}</script></div>
+            </div>
+            <div class="window good">
+              <div class="window-bar"><i></i><i></i><i></i><span>with .Parallel()</span><em class="count" data-count="children-lib"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="children-lib">public async Task<List<Order>> LoadOrdersWithDetailsAsync()
+{
+    var db = _factory.Parallel();
+
+    var ordersTask = db.Set<Order>().ToListAsync();
+    var detailsTask = db.Set<Detail>().ToListAsync();
+    await Task.WhenAll(ordersTask, detailsTask);
+
+    var orders = await ordersTask;
+    var details = (await detailsTask).ToLookup(d => d.OrderId);
+    foreach (var order in orders)
+        order.Details = details[order.Id].ToList();
+
+    return orders;
+}</script></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 -->
+        <div class="panel" id="c-fan">
+          <p class="cmp-note"><b>One query per id.</b> The number of queries is known at runtime, so the contexts are created inside the loop.</p>
+          <div class="cmp">
+            <div class="window bad">
+              <div class="window-bar"><i></i><i></i><i></i><span>plain EF Core</span><em class="count" data-count="fan-normal"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="fan-normal">public async Task<Order[]> LoadOrdersAsync(IEnumerable<long> ids)
+{
+    async Task<Order> LoadAsync(long id)
+    {
+        await using var context = await _factory.CreateDbContextAsync();
+        return await context.Orders.AsNoTracking().SingleAsync(o => o.Id == id);
+    }
+
+    return await Task.WhenAll(ids.Select(LoadAsync));
+}</script></div>
+            </div>
+            <div class="window good">
+              <div class="window-bar"><i></i><i></i><i></i><span>with .Parallel()</span><em class="count" data-count="fan-lib"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="fan-lib">public Task<Order[]> LoadOrdersAsync(IEnumerable<long> ids)
+{
+    var db = _factory.Parallel();
+
+    return Task.WhenAll(ids.Select(id => db.Set<Order>().SingleAsync(o => o.Id == id)));
+}</script></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 -->
+        <div class="panel" id="c-stream">
+          <p class="cmp-note"><b>Streaming result.</b> The context has to outlive the method that returns the sequence; the library disposes it when enumeration ends.</p>
+          <div class="cmp">
+            <div class="window bad">
+              <div class="window-bar"><i></i><i></i><i></i><span>plain EF Core</span><em class="count" data-count="stream-normal"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="stream-normal">public async IAsyncEnumerable<Detail> StreamDetailsAsync()
+{
+    await using var context = await _factory.CreateDbContextAsync();
+
+    await foreach (var detail in context.Details.AsNoTracking().AsAsyncEnumerable())
+        yield return detail;
+}</script></div>
+            </div>
+            <div class="window good">
+              <div class="window-bar"><i></i><i></i><i></i><span>with .Parallel()</span><em class="count" data-count="stream-lib"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="stream-lib">public IAsyncEnumerable<Detail> StreamDetails()
+    => _factory.Parallel().Set<Detail>().AsAsyncEnumerable();</script></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5 -->
+        <div class="panel" id="c-scope">
+          <p class="cmp-note"><b>Registration with AddDbContext</b> requires one DI scope per parallel branch. With the library, a factory (<code>AddDbContextFactory</code> or <code>AddPooledDbContextFactory</code>) is registered instead, and the code matches the first tab.</p>
+          <div class="cmp">
+            <div class="window bad">
+              <div class="window-bar"><i></i><i></i><i></i><span>plain EF Core (IServiceScopeFactory)</span><em class="count" data-count="scope-normal"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="scope-normal">public async Task<Dashboard> LoadAsync()
+{
+    await using var scope1 = _scopes.CreateAsyncScope();
+    await using var scope2 = _scopes.CreateAsyncScope();
+    await using var scope3 = _scopes.CreateAsyncScope();
+    var ordersContext = scope1.ServiceProvider.GetRequiredService<OrderContext>();
+    var countContext = scope2.ServiceProvider.GetRequiredService<OrderContext>();
+    var quantityContext = scope3.ServiceProvider.GetRequiredService<OrderContext>();
+
+    var orders = ordersContext.Orders.AsNoTracking().Where(o => o.Id > 3).ToListAsync();
+    var count = countContext.Details.CountAsync();
+    var quantity = quantityContext.Details.SumAsync(d => d.Quantity);
+
+    await Task.WhenAll(orders, count, quantity);
+    return new Dashboard(await orders, await count, await quantity);
+}</script></div>
+            </div>
+            <div class="window good">
+              <div class="window-bar"><i></i><i></i><i></i><span>with .Parallel() (IDbContextFactory)</span><em class="count" data-count="scope-lib"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="scope-lib">public async Task<Dashboard> LoadAsync()
+{
+    var db = _factory.Parallel();
+
+    var orders = db.Set<Order>().Where(o => o.Id > 3).ToListAsync();
+    var count = db.Set<Detail>().CountAsync();
+    var quantity = db.Set<Detail>().SumAsync(d => d.Quantity);
+
+    await Task.WhenAll(orders, count, quantity);
+    return new Dashboard(await orders, await count, await quantity);
+}</script></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6 -->
+        <div class="panel" id="c-helper">
+          <p class="cmp-note"><b>Hand-written helper.</b> A generic helper that runs a delegate on a fresh context has a similar size. The library provides the same pattern for sync, async and streaming queries.</p>
+          <div class="cmp">
+            <div class="window bad">
+              <div class="window-bar"><i></i><i></i><i></i><span>plain EF Core (own helper)</span><em class="count" data-count="helper-normal"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="helper-normal">private async Task<T> InContextAsync<T>(Func<OrderContext, Task<T>> query)
+{
+    await using var context = await _factory.CreateDbContextAsync();
+    context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+    return await query(context);
+}
+
+public async Task<Dashboard> LoadAsync()
+{
+    var orders = InContextAsync(c => c.Orders.Where(o => o.Id > 3).ToListAsync());
+    var count = InContextAsync(c => c.Details.CountAsync());
+    var quantity = InContextAsync(c => c.Details.SumAsync(d => d.Quantity));
+
+    await Task.WhenAll(orders, count, quantity);
+    return new Dashboard(await orders, await count, await quantity);
+}</script></div>
+            </div>
+            <div class="window good">
+              <div class="window-bar"><i></i><i></i><i></i><span>with .Parallel()</span><em class="count" data-count="helper-lib"></em></div>
+              <div class="code" data-lang="cs"><script type="text/plain" data-snip="helper-lib">public async Task<Dashboard> LoadAsync()
+{
+    var db = _factory.Parallel();
+
+    var orders = db.Set<Order>().Where(o => o.Id > 3).ToListAsync();
+    var count = db.Set<Detail>().CountAsync();
+    var quantity = db.Set<Detail>().SumAsync(d => d.Quantity);
+
+    await Task.WhenAll(orders, count, quantity);
+    return new Dashboard(await orders, await count, await quantity);
+}</script></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="score reveal">
+      <h3>Line counts</h3>
+      <p class="sub">Computed from the code blocks above.</p>
+      <div class="score-table" id="scoreboard"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= TIMING ======================= -->
+<section id="timing">
+  <div class="wrap">
+    <div class="kicker c3 reveal">Timing</div>
+    <h2 class="reveal">Sequential time is the sum, concurrent time is the maximum</h2>
+    <p class="section-lead reveal">
+      Independent queries awaited one by one add up. Started together on separate contexts they overlap, and the total approaches the duration of the slowest query.
+      The sliders use simulated latencies; the table below them shows numbers measured by the repository's benchmark test.
+    </p>
+
+    <div class="lab reveal">
+      <div>
+        <div class="controls" id="lab-controls"></div>
+        <div class="verdict" style="margin-top:18px">
+          <div class="seq"><strong id="v-seq">0 ms</strong><span>awaited one by one (sum)</span></div>
+          <div class="par"><strong id="v-par">0 ms</strong><span>started together (max)</span></div>
+        </div>
+        <p class="lab-note">Concurrency applies to independent queries that the database can serve at the same time. Each running query holds its own connection.</p>
+        <button class="btn small" id="lab-replay" style="margin-top:14px">▶ Replay</button>
+      </div>
+      <div class="window">
+        <div class="window-bar"><i></i><i></i><i></i><span>timeline, common axis</span></div>
+        <div class="lab-chart" id="lab-chart"></div>
+      </div>
+    </div>
+
+    <div class="bench reveal">
+      <h3>Measured: PerformanceTests.cs</h3>
+      <p class="sub">
+        SQLite file database, 100 orders with 100 details each, pooled factory; orders and details are loaded 500 times per variant.
+        Mean of three runs on one development machine; the whisker shows min–max. Results depend on the machine and the database.
+      </p>
+      <div id="bench"></div>
+      <p class="bench-foot">
+        Across the three runs the library variant took between 4% less and 22% more time than hand-written parallel contexts,
+        and less time than sequential awaits and than a single <code>Include</code> query.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= IMPLEMENTATION ======================= -->
+<section id="how">
+  <div class="wrap">
+    <div class="kicker c4 reveal">Implementation</div>
+    <h2 class="reveal">Query execution</h2>
+    <p class="section-lead reveal">
+      <code>Set&lt;TEntity&gt;()</code> returns an <code>IQueryable&lt;TEntity&gt;</code> whose provider is the library's <code>QueryProvider</code>.
+      Composing the query creates no context. On execution the provider takes a context from the factory, replaces the query root with that context's <code>DbSet</code> and runs the expression with EF Core's provider.
+    </p>
+
+    <div class="flow reveal">
+      <div class="node you"><span class="n">01 · CALLER</span><b>factory.Parallel()<wbr>.Set&lt;Order&gt;()</b><small>An <code>EntityQueryable</code> bound to <code>QueryProvider</code>. No context exists yet.</small></div>
+      <div class="node you"><span class="n">02 · CALLER</span><b>.Where(...)<wbr>.ToListAsync()</b><small>Operators build an expression tree; the terminal operator executes it.</small></div>
+      <div class="node"><span class="n">03 · LIBRARY</span><b>CreateDbContext()</b><small>Takes a context from the factory (pooled or not) and sets <code>NoTracking</code>.</small></div>
+      <div class="node ef"><span class="n">04 · LIBRARY → EF CORE</span><b>ReplaceProvider(...)</b><small>Each <code>EntityQueryRootExpression</code> is replaced by the new context's set; EF Core's provider executes the query.</small></div>
+      <div class="node db"><span class="n">05 · LIBRARY</span><b>Dispose</b><small>Task results: after completion. Sequences: when enumeration ends.</small></div>
+    </div>
+
+    <div class="code-wide reveal">
+      <div class="stack-label">// DbContextFactoryQueryContext.ExecuteAsync, condensed (identifiers as in the source)</div>
+      <div class="window good">
+        <div class="window-bar"><i></i><i></i><i></i><span>DbContextFactoryQueryContext.cs</span></div>
+        <div class="code" data-lang="cs"><script type="text/plain">var context = factory.CreateDbContext();
+context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+
+var set = context.Set<TEntity>();
+var provider = set.AsQueryable().Provider;
+
+// swap the query root for this context's DbSet, then let EF Core execute it
+var replaced = ReplaceProvider(query, set, provider);
+var result = asyncProvider.ExecuteAsync<TResult>(replaced, cancellationToken);
+
+// the result is consumed after this method returns, so disposal is attached to it
+return DisposeAfterEnumerationAsync(result, context);</script></div>
+      </div>
+    </div>
+
+    <div class="deep-points">
+      <div class="card reveal"><h4>Context lifetime</h4><p>No context exists while a query is composed. Each execution creates one, so two executions of the same <code>IQueryable</code> use two contexts.</p></div>
+      <div class="card reveal"><h4>Result handling</h4><p>A <code>Task&lt;T&gt;</code> result is awaited, then the context is disposed. An <code>IEnumerable</code> or <code>IAsyncEnumerable</code> result is wrapped in an auto-disposing enumerator.</p></div>
+      <div class="card reveal"><h4>EF Core types used</h4><p>The implementation uses <code>EntityQueryable</code>, <code>EntityQueryRootExpression</code> and reflection over their constructors. The library major version corresponds to the EF Core major version.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= API ======================= -->
+<section id="api">
+  <div class="wrap">
+    <div class="kicker reveal">API</div>
+    <h2 class="reveal">API reference</h2>
+    <p class="section-lead reveal">
+      The extension methods are in the namespace <code>Microsoft.EntityFrameworkCore</code>; the building blocks are in <code>EntityFrameworkCore.Parallel</code>.
+      Signatures are taken from the source. Everything after <code>Set&lt;TEntity&gt;()</code> is the <code>IQueryable&lt;T&gt;</code> and EF Core API.
+    </p>
+
+    <div class="explorer reveal">
+      <div class="api-list" id="api-list" role="tablist" aria-label="API members"></div>
+      <div class="api-detail stack-panels" id="api-detail"></div>
+    </div>
+
+    <div class="facts reveal">
+      <div class="card"><h4>Context per execution</h4><p>Every execution creates one <code>DbContext</code> with <code>NoTracking</code> and disposes it after the result is consumed. Returned entities are detached. Concurrent queries use separate contexts, connections and transactions.</p></div>
+      <div class="card"><h4>Registration</h4><p>An <code>IDbContextFactory&lt;TContext&gt;</code> must be registered with <code>AddDbContextFactory</code> or <code>AddPooledDbContextFactory</code>. The entity type must be exposed as a <code>DbSet&lt;TEntity&gt;</code> on the context.</p></div>
+      <div class="card"><h4>Typed factories</h4><p>Since EF Core 6, <code>IDbContextFactory&lt;TContext&gt;</code> is not covariant. On a typed factory use <code>Parallel().Set&lt;TEntity&gt;()</code> or <code>Set&lt;TContext, TEntity&gt;()</code> (<a href="https://github.com/dotnet/efcore/issues/26630">dotnet/efcore#26630</a>).</p></div>
+    </div>
+
+    <div class="ops reveal">
+      <div class="card">
+        <h4>Operators covered by the repository's tests</h4>
+        <p>MSTest on SQLite, sync and async variants:</p>
+        <div class="chips tests"><span>ToList / ToListAsync</span><span>First / FirstOrDefault (+Async)</span><span>SingleAsync / SingleOrDefault (+Async)</span><span>Where</span><span>Select (also anonymous)</span><span>SelectMany</span><span>Parallel() ≙ Set&lt;TContext,TEntity&gt;()</span><span>Cast&lt;TIn,TOut&gt;()</span></div>
+      </div>
+      <div class="card">
+        <h4>Operators run manually against 7.0.2</h4>
+        <p>Same SQLite model, not covered by dedicated tests:</p>
+        <div class="chips manual"><span>CountAsync / Count</span><span>AnyAsync / Any</span><span>SumAsync / MaxAsync</span><span>OrderBy + Take</span><span>GroupBy + Select</span><span>ToArrayAsync</span><span>ToDictionaryAsync</span><span>AsAsyncEnumerable</span><span>foreach (sync)</span><span>ExecuteDeleteAsync / ExecuteUpdateAsync</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= REQUIREMENTS ======================= -->
+<section id="requirements">
+  <div class="wrap">
+    <div class="kicker c4 reveal">Requirements</div>
+    <h2 class="reveal">Supported versions</h2>
+    <p class="section-lead reveal">
+      Each library major version is built against one EF Core major version and the matching .NET target framework.
+      The mapping is taken from the project file and its git history.
+    </p>
+
+    <div class="table-wrap reveal">
+      <table>
+        <thead><tr><th>Package</th><th>Target framework</th><th>Microsoft.EntityFrameworkCore</th><th>Note</th></tr></thead>
+        <tbody>
+          <tr class="current"><td class="mono">7.x <span class="pill">CURRENT 7.0.2</span></td><td class="mono">net11.0</td><td class="mono">11.0.1</td><td>Tests run with Microsoft.EntityFrameworkCore.Sqlite 11.0.1</td></tr>
+          <tr><td class="mono">6.x</td><td class="mono">net10.0</td><td class="mono">10.0.x</td><td></td></tr>
+          <tr><td class="mono">5.x</td><td class="mono">net9.0</td><td class="mono">9.0.x</td><td></td></tr>
+          <tr><td class="mono">4.x</td><td class="mono">net8.0</td><td class="mono">8.0.x</td><td></td></tr>
+          <tr><td class="mono">3.x</td><td class="mono">net7.0</td><td class="mono">7.0.x</td><td></td></tr>
+          <tr><td class="mono">2.x</td><td class="mono">net6.0</td><td class="mono">6.0.x</td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="facts">
+      <div class="card reveal"><h4>Dependencies</h4><p><code>Microsoft.EntityFrameworkCore</code>. Any EF Core provider with async query support can be used; the tests run on SQLite and the README example uses SQL Server LocalDB.</p></div>
+      <div class="card reveal"><h4>Pooled or not</h4><p>The library only calls <code>CreateDbContext()</code> on the <code>IDbContextFactory&lt;T&gt;</code> that it is given.</p></div>
+      <div class="card reveal"><h4>License and packaging</h4><p>Unlicense. The NuGet package includes symbols (<code>snupkg</code>) and SourceLink information.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= QUICK START ======================= -->
+<section id="start">
+  <div class="wrap">
+    <div class="kicker reveal">Quick start</div>
+    <h2 class="reveal">Installation and usage</h2>
+    <p class="section-lead reveal">Install the package, register a context factory and start queries from it.</p>
+
+    <div class="steps">
+      <div class="card reveal">
+        <div class="txt">
+        <h3>Install</h3>
+        <p>Choose the package version that matches the EF Core major version.</p>
+        </div>
+        <div class="window"><div class="code" data-lang="sh"><script type="text/plain">dotnet add package EntityFrameworkCore.Parallel</script></div></div>
+      </div>
+      <div class="card reveal">
+        <div class="txt">
+        <h3>Register a factory</h3>
+        <p>Pooled or non-pooled. Snippet from the README.</p>
+        </div>
+        <div class="window"><div class="code" data-lang="cs"><script type="text/plain">builder.Services.AddPooledDbContextFactory<OrderContext>(options =>
+    options.UseSqlServer(@"Server=(localdb)\mssqllocaldb;Database=OrderTest"));</script></div></div>
+      </div>
+      <div class="card reveal">
+        <div class="txt">
+        <h3>Query</h3>
+        <p>Inject the factory, call <code>Parallel()</code> and start the query with <code>Set&lt;TEntity&gt;()</code>.</p>
+        </div>
+        <div class="window"><div class="code" data-lang="cs"><script type="text/plain">public class OrderService(IDbContextFactory<OrderContext> factory)
+{
+    public Task<List<Order>> GetAsync()
+        => factory.Parallel().Set<Order>().Where(o => o.Id > 3).ToListAsync();
+}</script></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="links" style="padding-top:0">
+  <div class="wrap">
+    <div class="kicker reveal">Links</div>
+    <h2 class="reveal">Resources</h2>
+    <div class="docs-links reveal">
+      <a href="https://github.com/wertzui/EntityFrameworkCore.Parallel">Source</a>
+      <a href="https://github.com/wertzui/EntityFrameworkCore.Parallel#readme">README</a>
+      <a href="https://www.nuget.org/packages/EntityFrameworkCore.Parallel/">NuGet</a>
+      <a href="https://github.com/wertzui/EntityFrameworkCore.Parallel/issues">Issues</a>
+      <a href="https://github.com/wertzui/EntityFrameworkCore.Parallel/tree/main/src/EntityFrameworkCore.Parallel/EntityFrameworkCore.Parallel.Tests">Tests and benchmark</a>
+      <a href="https://github.com/wertzui/EntityFrameworkCore.Parallel/tree/main/src/EntityFrameworkCore.Parallel/EntityFrameworkCore.Parallel.DemoModel">Demo model</a>
+      <a href="https://learn.microsoft.com/en-us/ef/core/dbcontext-configuration/#avoiding-dbcontext-threading-issues">EF Core: DbContext threading</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="efp-logo" data-efp="hover"><img src="assets/logo.svg" alt=""></span><span class="nm"><b data-letter="E">E</b><b data-letter="F">F</b><b data-letter="C">C</b>ore.<b data-letter="P">P</b>arallel</span></a>
+    <span>Unlicense. Extension for Entity Framework Core.</span>
+    <div class="links">
+      <a href="https://github.com/wertzui/EntityFrameworkCore.Parallel">GitHub</a>
+      <a href="https://www.nuget.org/packages/EntityFrameworkCore.Parallel/">NuGet</a>
+    </div>
+  </div>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>

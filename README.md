@@ -1,6 +1,12 @@
+<p align="center"><img src="logo/EntityFrameworkCore.Parallel-256.png" alt="EntityFrameworkCore.Parallel logo" width="96" /></p>
+
 # EntityFrameworkCore.Parallel
 [![NuGet Version](https://img.shields.io/nuget/v/EntityFrameworkCore.Parallel.svg?style=flat-square)](https://www.nuget.org/packages/EntityFrameworkCore.Parallel/)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/EntityFrameworkCore.Parallel.svg?style=flat-square)](https://www.nuget.org/packages/EntityFrameworkCore.Parallel/)
+
+Each query started from the extension methods below runs on its own `DbContext`, which is created from an `IDbContextFactory<TContext>` and disposed after the query. Independent queries can therefore run concurrently, for example with `Task.WhenAll`.
+
+Project page: <https://wertzui.github.io/EntityFrameworkCore.Parallel/>
 
 This extension to Entity Framework Core adds a `Set<TContext, TEntity>()` method to `IDbContextFactory<TContext>`.
 

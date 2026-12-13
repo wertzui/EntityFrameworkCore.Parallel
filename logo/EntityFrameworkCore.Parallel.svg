@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="EntityFrameworkCore.Parallel">
+  <title>EntityFrameworkCore.Parallel</title>
+  <defs>
+    <mask id="underF" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/><path d="M43.46 20 L25.07 20 L18.14 32 L25.07 44 L44.46 44" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#000" stroke-width="5"/></mask>
+    <mask id="underP" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><rect width="64" height="64" fill="#fff"/><path d="M43.46 12 L20.45 12 L8.91 32 L20.45 52 L46.57 52" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#000" stroke-width="5"/><path d="M43.46 16 L22.76 16 L13.52 32 L22.76 48" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#000" stroke-width="5"/><path d="M43.46 20 L25.07 20 L18.14 32 L25.07 44 L44.46 44" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#000" stroke-width="5"/></mask>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#14161f"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8">
+    <path d="M55.09 24 H8.91" stroke="#b05cff" mask="url(#underP)"/>
+    <path d="M15.83 28 H41.46" stroke="#ff9a3b" mask="url(#underF)"/>
+    <path d="M18.14 56 L4.29 32 L18.14 8 L45.86 8 L55.09 24" stroke="#b05cff"/>
+    <path d="M43.46 12 L20.45 12 L8.91 32 L20.45 52 L46.57 52" stroke="#ff4f7b"/>
+    <path d="M43.46 16 L22.76 16 L13.52 32 L22.76 48" stroke="#ff9a3b"/>
+    <path d="M43.46 20 L25.07 20 L18.14 32 L25.07 44 L44.46 44" stroke="#ffd24a"/>
+    <path d="M18.14 32 H58.31" stroke="#ffd24a"/>
+  </g>
+</svg>
